@@ -40,7 +40,7 @@ validator waterfall_split {
       count_inputs_at_credential(tx.inputs, own_address.payment_credential) == 1
 
     when redeemer is {
-      Distribute { out_ix } -> {
+      Distribute { .. } -> {
         let available = asset_quantity(own_input.output.value, datum.config.asset)
         let new_senior_paid =
           validate_settlement(
@@ -52,18 +52,22 @@ validator waterfall_split {
           )
 
         if new_senior_paid < datum.config.senior_cap {
-          // Partial Bucket 1 fill: must preserve continuing state at `out_ix`
+          // Partial Bucket 1 fill: must preserve continuing state in `tx.outputs`
           // with full address (payment + stake credential), updated `senior_paid`,
           // min-ADA, and no reference script.
-          expect Some(cont_out) = list.at(tx.outputs, out_ix)
           let expected_datum =
             WaterfallDatum { config: datum.config, senior_paid: new_senior_paid }
           let expected_datum_data: Data = expected_datum
-          cont_out.address == own_address && cont_out.datum == InlineDatum(
-            expected_datum_data,
-          ) && cont_out.reference_script == None && assets.lovelace_of(
-            cont_out.value,
-          ) >= min_ada_lovelace
+          list.any(
+            tx.outputs,
+            fn(cont_out) {
+              cont_out.address == own_address && cont_out.datum == InlineDatum(
+                expected_datum_data,
+              ) && cont_out.reference_script == None && assets.lovelace_of(
+                cont_out.value,
+              ) >= min_ada_lovelace
+            },
+          )
         } else {
           // Bucket 1 is full (and any Bucket 2 overflow was distributed).
           True

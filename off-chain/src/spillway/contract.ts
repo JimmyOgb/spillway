@@ -2,6 +2,7 @@ import {
   BuiltTx,
   certificate,
   type Data,
+  deserializeAddress,
   IFetcher,
   ISubmitter,
   mConStr0,
@@ -161,28 +162,33 @@ export class SpillwayContract {
     stakeCredentialHash?: string,
     isStakeScript = false,
   ): SpillwayAddresses {
-    const waterfallScriptHash = resolveScriptHash(
-      this.validators.waterfallSplit,
-      LANGUAGE_VERSION,
-    );
-    const milestoneEscrowScriptHash = resolveScriptHash(
-      this.validators.milestoneEscrow,
-      LANGUAGE_VERSION,
-    );
-    const linearVestingScriptHash = resolveScriptHash(
-      this.validators.linearVesting,
-      LANGUAGE_VERSION,
-    );
+    const waterfallEnterprise = this.builder.scriptAddress({
+      code: this.validators.waterfallSplit,
+      version: LANGUAGE_VERSION,
+    });
+    const waterfallScriptHash =
+      deserializeAddress(waterfallEnterprise).scriptHash;
+
+    const milestoneEscrowAddress = this.builder.scriptAddress({
+      code: this.validators.milestoneEscrow,
+      version: LANGUAGE_VERSION,
+    });
+    const milestoneEscrowScriptHash =
+      deserializeAddress(milestoneEscrowAddress).scriptHash;
+
+    const linearVestingAddress = this.builder.scriptAddress({
+      code: this.validators.linearVesting,
+      version: LANGUAGE_VERSION,
+    });
+    const linearVestingScriptHash =
+      deserializeAddress(linearVestingAddress).scriptHash;
 
     const waterfallAddress = stakeCredentialHash
       ? serializeAddressObj(
           scriptAddress(waterfallScriptHash, stakeCredentialHash, isStakeScript),
           this.networkId,
         )
-      : this.builder.scriptAddress({
-          code: this.validators.waterfallSplit,
-          version: LANGUAGE_VERSION,
-        });
+      : waterfallEnterprise;
 
     return {
       waterfallAddress,
@@ -192,15 +198,9 @@ export class SpillwayContract {
         true,
         this.networkId,
       ),
-      milestoneEscrowAddress: this.builder.scriptAddress({
-        code: this.validators.milestoneEscrow,
-        version: LANGUAGE_VERSION,
-      }),
+      milestoneEscrowAddress,
       milestoneEscrowScriptHash,
-      linearVestingAddress: this.builder.scriptAddress({
-        code: this.validators.linearVesting,
-        version: LANGUAGE_VERSION,
-      }),
+      linearVestingAddress,
       linearVestingScriptHash,
     };
   }

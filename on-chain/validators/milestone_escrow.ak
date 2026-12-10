@@ -83,7 +83,7 @@ validator milestone_escrow {
       asset_quantity(own_input.output.value, datum.asset) >= datum.amount
 
     when redeemer is {
-      SubmitDeliverable { proof_hash, out_ix } -> {
+      SubmitDeliverable { proof_hash, .. } -> {
         expect Funded = datum.state
         expect
           authorization.is_authorized(
@@ -92,7 +92,6 @@ validator milestone_escrow {
             tx.withdrawals,
           )
         expect Finite(now) = tx.validity_range.lower_bound.bound_type
-        expect Some(cont_out) = list.at(tx.outputs, out_ix)
         let next_datum =
           EscrowDatum {
             ..datum,
@@ -101,12 +100,17 @@ validator milestone_escrow {
               dispute_deadline: now + datum.dispute_window_ms,
             },
           }
-        verify_continuing_escrow(
-          cont_out,
-          own_address,
-          next_datum,
-          datum.asset,
-          datum.amount,
+        list.any(
+          tx.outputs,
+          fn(cont_out) {
+            verify_continuing_escrow(
+              cont_out,
+              own_address,
+              next_datum,
+              datum.asset,
+              datum.amount,
+            )
+          },
         )
       }
 
@@ -142,7 +146,7 @@ validator milestone_escrow {
         ) >= 0
       }
 
-      RaiseDispute { out_ix } -> {
+      RaiseDispute { .. } -> {
         expect Submitted { proof_hash: _, dispute_deadline } = datum.state
         expect
           authorization.is_authorized(
@@ -152,14 +156,18 @@ validator milestone_escrow {
           )
         // Must raise dispute strictly before dispute_deadline.
         expect is_entirely_before(tx.validity_range, dispute_deadline)
-        expect Some(cont_out) = list.at(tx.outputs, out_ix)
         let next_datum = EscrowDatum { ..datum, state: Disputed }
-        verify_continuing_escrow(
-          cont_out,
-          own_address,
-          next_datum,
-          datum.asset,
-          datum.amount,
+        list.any(
+          tx.outputs,
+          fn(cont_out) {
+            verify_continuing_escrow(
+              cont_out,
+              own_address,
+              next_datum,
+              datum.asset,
+              datum.amount,
+            )
+          },
         )
       }
 
