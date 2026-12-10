@@ -3,6 +3,7 @@ import {
   certificate,
   type Data,
   deserializeAddress,
+  guard,
   IFetcher,
   ISubmitter,
   mConStr0,
@@ -136,6 +137,33 @@ function quantityInUtxo(utxo: UTxO, asset: AssetClass): bigint {
   const unit = assetToUnit(asset);
   const found = utxo.output.amount.find((a) => a.unit === unit);
   return found ? BigInt(found.quantity) : 0n;
+}
+
+function addCredentialGuard(
+  parts: any[],
+  cred: CredentialSpec,
+  withdrawWitness?: PlutusWithdrawWitness,
+  roleName = "authorizer",
+) {
+  if (cred.type === "key") {
+    parts.push(guard.pubKey({ keyHash: cred.hash }));
+    return;
+  }
+  if (!withdrawWitness) {
+    throw new Error(
+      `${roleName}WithdrawWitness is required when ${roleName} is a Script credential`,
+    );
+  }
+  parts.push(
+    withdrawal.plutus({
+      script: {
+        code: withdrawWitness.scriptCbor,
+        version: LANGUAGE_VERSION,
+      },
+      redeemer: { data: withdrawWitness.redeemerData ?? "" },
+      amount: 0n,
+    }),
+  );
 }
 
 export class SpillwayContract {
@@ -356,23 +384,7 @@ export class SpillwayContract {
       }),
     ];
 
-    if (datum.config.admin.type === "script") {
-      if (!adminWithdrawWitness) {
-        throw new Error(
-          "adminWithdrawWitness is required when config.admin is a Script credential",
-        );
-      }
-      parts.push(
-        withdrawal.plutus({
-          script: {
-            code: adminWithdrawWitness.scriptCbor,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: adminWithdrawWitness.redeemerData ?? "" },
-          amount: 0n,
-        }),
-      );
-    }
+    addCredentialGuard(parts, datum.config.admin, adminWithdrawWitness, "admin");
 
     return this.builder.build(parts, { payer: this.wallet });
   };
@@ -441,23 +453,7 @@ export class SpillwayContract {
       validity({ from: alignedNowMs, until: alignedNowMs + 300_000 }),
     ];
 
-    if (datum.agency.type === "script") {
-      if (!agencyWithdrawWitness) {
-        throw new Error(
-          "agencyWithdrawWitness is required when agency is a Script credential",
-        );
-      }
-      parts.push(
-        withdrawal.plutus({
-          script: {
-            code: agencyWithdrawWitness.scriptCbor,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: agencyWithdrawWitness.redeemerData ?? "" },
-          amount: 0n,
-        }),
-      );
-    }
+    addCredentialGuard(parts, datum.agency, agencyWithdrawWitness, "agency");
 
     const tx = await this.builder.build(parts, { payer: this.wallet });
     return { tx, nextDatum };
@@ -502,26 +498,27 @@ export class SpillwayContract {
   approveMilestone = async (params: {
     escrowUtxo: UTxO;
     datum: EscrowDatum;
+    clientWithdrawWitness?: PlutusWithdrawWitness;
   }): Promise<{ tx: BuiltTx; breakdown: SettlementBreakdown }> => {
-    const { escrowUtxo, datum } = params;
+    const { escrowUtxo, datum, clientWithdrawWitness } = params;
     const { parts: settlementOutputs, breakdown } =
       this.buildEscrowWaterfallSettlementOutputs(datum);
 
-    const tx = await this.builder.build(
-      [
-        spend.plutus({
-          utxo: escrowUtxo,
-          script: {
-            code: this.validators.milestoneEscrow,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: escrowRedeemerApprove() },
-          label: "escrowApprove",
-        }),
-        ...settlementOutputs,
-      ],
-      { payer: this.wallet },
-    );
+    const parts: any[] = [
+      spend.plutus({
+        utxo: escrowUtxo,
+        script: {
+          code: this.validators.milestoneEscrow,
+          version: LANGUAGE_VERSION,
+        },
+        redeemer: { data: escrowRedeemerApprove() },
+        label: "escrowApprove",
+      }),
+      ...settlementOutputs,
+    ];
+    addCredentialGuard(parts, datum.client, clientWithdrawWitness, "client");
+
+    const tx = await this.builder.build(parts, { payer: this.wallet });
 
     return { tx, breakdown };
   };
@@ -567,37 +564,38 @@ export class SpillwayContract {
     escrowUtxo: UTxO;
     datum: EscrowDatum;
     nowMs: number;
+    clientWithdrawWitness?: PlutusWithdrawWitness;
   }): Promise<{ tx: BuiltTx; nextDatum: EscrowDatum }> => {
-    const { escrowUtxo, datum, nowMs } = params;
+    const { escrowUtxo, datum, nowMs, clientWithdrawWitness } = params;
     if (datum.state.tag !== "Submitted") {
       throw new Error("Milestone must be in Submitted state to raise a dispute");
     }
     const nextDatum: EscrowDatum = { ...datum, state: { tag: "Disputed" } };
 
-    const tx = await this.builder.build(
-      [
-        spend.plutus({
-          utxo: escrowUtxo,
-          script: {
-            code: this.validators.milestoneEscrow,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: escrowRedeemerRaiseDispute(0) },
-          label: "escrowDispute",
-        }),
-        output({
-          address: escrowUtxo.output.address,
-          value: buildValueForAsset(datum.asset, datum.amount),
-          datum: {
-            type: "inline",
-            data: escrowDatumToPlutusData(nextDatum),
-          },
-          label: "escrowDisputed",
-        }),
-        validity({ until: nowMs }),
-      ],
-      { payer: this.wallet },
-    );
+    const parts: any[] = [
+      spend.plutus({
+        utxo: escrowUtxo,
+        script: {
+          code: this.validators.milestoneEscrow,
+          version: LANGUAGE_VERSION,
+        },
+        redeemer: { data: escrowRedeemerRaiseDispute(0) },
+        label: "escrowDispute",
+      }),
+      output({
+        address: escrowUtxo.output.address,
+        value: buildValueForAsset(datum.asset, datum.amount),
+        datum: {
+          type: "inline",
+          data: escrowDatumToPlutusData(nextDatum),
+        },
+        label: "escrowDisputed",
+      }),
+      validity({ until: nowMs }),
+    ];
+    addCredentialGuard(parts, datum.client, clientWithdrawWitness, "client");
+
+    const tx = await this.builder.build(parts, { payer: this.wallet });
 
     return { tx, nextDatum };
   };
@@ -636,23 +634,7 @@ export class SpillwayContract {
       );
     }
 
-    if (datum.arbiter.type === "script") {
-      if (!arbiterWithdrawWitness) {
-        throw new Error(
-          "arbiterWithdrawWitness is required when arbiter is a Script credential",
-        );
-      }
-      parts.push(
-        withdrawal.plutus({
-          script: {
-            code: arbiterWithdrawWitness.scriptCbor,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: arbiterWithdrawWitness.redeemerData ?? "" },
-          amount: 0n,
-        }),
-      );
-    }
+    addCredentialGuard(parts, datum.arbiter, arbiterWithdrawWitness, "arbiter");
 
     return this.builder.build(parts, { payer: this.wallet });
   };
@@ -661,27 +643,27 @@ export class SpillwayContract {
   cancelFundedMilestone = async (params: {
     escrowUtxo: UTxO;
     datum: EscrowDatum;
+    clientWithdrawWitness?: PlutusWithdrawWitness;
   }): Promise<BuiltTx> => {
-    const { escrowUtxo, datum } = params;
-    return this.builder.build(
-      [
-        spend.plutus({
-          utxo: escrowUtxo,
-          script: {
-            code: this.validators.milestoneEscrow,
-            version: LANGUAGE_VERSION,
-          },
-          redeemer: { data: escrowRedeemerCancelFunded() },
-          label: "escrowCancel",
-        }),
-        output({
-          address: datum.clientAddress,
-          value: buildValueForAsset(datum.asset, datum.amount),
-          label: "clientRefund",
-        }),
-      ],
-      { payer: this.wallet },
-    );
+    const { escrowUtxo, datum, clientWithdrawWitness } = params;
+    const parts: any[] = [
+      spend.plutus({
+        utxo: escrowUtxo,
+        script: {
+          code: this.validators.milestoneEscrow,
+          version: LANGUAGE_VERSION,
+        },
+        redeemer: { data: escrowRedeemerCancelFunded() },
+        label: "escrowCancel",
+      }),
+      output({
+        address: datum.clientAddress,
+        value: buildValueForAsset(datum.asset, datum.amount),
+        label: "clientRefund",
+      }),
+    ];
+    addCredentialGuard(parts, datum.client, clientWithdrawWitness, "client");
+    return this.builder.build(parts, { payer: this.wallet });
   };
 
   // ---------------------------------------------------------------------------
