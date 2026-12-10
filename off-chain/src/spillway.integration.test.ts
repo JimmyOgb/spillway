@@ -55,6 +55,23 @@ function brewWallet(provider: YaciProvider): MeshWallet {
   });
 }
 
+async function topupWithRetry(
+  provider: YaciProvider,
+  address: string,
+  ada: string,
+  tries = 5,
+): Promise<void> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      await provider.addressTopup(address, ada);
+      return;
+    } catch (err) {
+      if (i === tries - 1) throw err;
+      await wait(2000);
+    }
+  }
+}
+
 async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigint> {
   const utxos = await provider.fetchAddressUTxOs(address);
   return utxos.reduce((sum, u) => {
@@ -87,8 +104,8 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
         ]);
 
         const spoAddr = await spoWallet.getChangeAddress();
-        await provider.addressTopup(spoAddr, "10");
-        await provider.addressTopup(spoAddr, "5000");
+        await topupWithRetry(provider, spoAddr, "10");
+        await topupWithRetry(provider, spoAddr, "5000");
         await poll(
           () => provider.fetchAddressUTxOs(spoAddr),
           (u) => u.length >= 2,
@@ -204,8 +221,8 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
 
         const clientAddr = await clientWallet.getChangeAddress();
         const agencyAddr = await agencyWallet.getChangeAddress();
-        await provider.addressTopup(clientAddr, "5000");
-        await provider.addressTopup(agencyAddr, "100");
+        await topupWithRetry(provider, clientAddr, "5000");
+        await topupWithRetry(provider, agencyAddr, "100");
         await Promise.all([
           poll(() => provider.fetchAddressUTxOs(clientAddr), (u) => u.length >= 1),
           poll(() => provider.fetchAddressUTxOs(agencyAddr), (u) => u.length >= 1),
@@ -328,8 +345,8 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
 
         const clientAddr = await clientWallet.getChangeAddress();
         const keeperAddr = await keeperWallet.getChangeAddress();
-        await provider.addressTopup(clientAddr, "1000");
-        await provider.addressTopup(keeperAddr, "50");
+        await topupWithRetry(provider, clientAddr, "1000");
+        await topupWithRetry(provider, keeperAddr, "50");
         await Promise.all([
           poll(() => provider.fetchAddressUTxOs(clientAddr), (u) => u.length >= 1),
           poll(() => provider.fetchAddressUTxOs(keeperAddr), (u) => u.length >= 1),
