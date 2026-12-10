@@ -33,6 +33,11 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Frontend (Next.js) ---
+frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · starting · Cardano Preprod{{NORMAL}}'
+    @just -f frontend/Justfile dev
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

@@ -2,6 +2,8 @@
 /target/
 build/
 dist/
+.next/
+frontend/next-env.d.ts
 # Generated code (e.g. blueprint bundled into the off-chain library)
 *.generated.ts
 
