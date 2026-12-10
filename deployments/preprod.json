@@ -1,0 +1,76 @@
+{
+  "network": "preprod",
+  "networkId": 0,
+  "deployedAt": "2026-12-10T19:35:52.198Z",
+  "deployerAddress": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u",
+  "roleAddresses": {
+    "seniorRecipient": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u",
+    "junior1": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u",
+    "junior2": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u",
+    "junior3": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u",
+    "treasury": "addr_test1qpux9c0jzg8ll772uhjdqwy5etf6dvvvssrnmwrrulnhmc2496nt5lnjxpxku0rdg5x84zrs5huf9pfr0775e5ekdeeqdd852u"
+  },
+  "addresses": {
+    "waterfallAddress": "addr_test1wqefpqfw62j264nr26j8p3ykkkc8wh02dq3v7xwap5z95lgffzur5",
+    "waterfallScriptHash": "3290812ed2a4ad566356a470c496b5b0775dea6822cf19dd0d045a7d",
+    "waterfallRewardAddress": "stake_test17qefpqfw62j264nr26j8p3ykkkc8wh02dq3v7xwap5z95lgfpuy57",
+    "milestoneEscrowAddress": "addr_test1wqdhl9sw4j4ut5vgxj6neyzsj5lwthl3a392qz8uhw9fnystutrjq",
+    "milestoneEscrowScriptHash": "1b7f960eacabc5d18834b53c9050953ee5dff1ec4aa008fcbb8a9992",
+    "linearVestingAddress": "addr_test1wqj2e2qpdq44khaapzswalng92sy7sgp72gqzgr6usy0cqc6n9tus",
+    "linearVestingScriptHash": "24aca801682b5b5fbd08a0eefe682aa04f4101f29001207ae408fc03"
+  },
+  "transactions": {
+    "registerWaterfallWithdraw": {
+      "txHash": "0e907f23bca2b0c0c9ed2e85ca2ac62c18e52118ae2bf6bed295711674ced05c",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/0e907f23bca2b0c0c9ed2e85ca2ac62c18e52118ae2bf6bed295711674ced05c"
+    },
+    "spoCreateVault": {
+      "txHash": "07294ad718f05a8c83bdaaddabb3a451e3eb63b6d00920655271d94a75cbf022",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/07294ad718f05a8c83bdaaddabb3a451e3eb63b6d00920655271d94a75cbf022"
+    },
+    "spoDistributeWaterfall": {
+      "txHash": "63ba84287cd76763ad79adfb9ed62be97b099910ff5d7d368b3309a428620caf",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/63ba84287cd76763ad79adfb9ed62be97b099910ff5d7d368b3309a428620caf"
+    },
+    "spoOpenVault": {
+      "txHash": "8df7262cb8b2a311e85995351038ea210c7735d6e4aba28402becea7d27edc4a",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/8df7262cb8b2a311e85995351038ea210c7735d6e4aba28402becea7d27edc4a"
+    },
+    "escrowFund": {
+      "txHash": "caff54c75902369f6df7a85b05c88e145ce7193db121a333b79218a418ad555c",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/caff54c75902369f6df7a85b05c88e145ce7193db121a333b79218a418ad555c"
+    },
+    "escrowSubmit": {
+      "txHash": "228ebef8389e57f1bca30672aacacf5b7731c08f1cdea04e1a61d5b375a8de2d",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/228ebef8389e57f1bca30672aacacf5b7731c08f1cdea04e1a61d5b375a8de2d"
+    },
+    "escrowApprove": {
+      "txHash": "bcb1c12848a8d1bca2a7a3d0a691a0234ef60e4b37d2b89ffa20eddf70ea2f3f",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/bcb1c12848a8d1bca2a7a3d0a691a0234ef60e4b37d2b89ffa20eddf70ea2f3f"
+    },
+    "escrowOpen": {
+      "txHash": "f17913945dd2a84945e73ca19747b0db2862529bf0e32965658350c581aa0318",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/f17913945dd2a84945e73ca19747b0db2862529bf0e32965658350c581aa0318"
+    },
+    "linearVestingCreate": {
+      "txHash": "5d72c35ec7ebb71450597780a7fe465824a45ff81c096d0f606524109d0216e0",
+      "explorerUrl": "https://preprod.cardanoscan.io/transaction/5d72c35ec7ebb71450597780a7fe465824a45ff81c096d0f606524109d0216e0"
+    }
+  },
+  "liveUtxoCounts": {
+    "waterfallSplit": 1,
+    "milestoneEscrow": 1,
+    "linearVesting": 1
+  },
+  "verifiedSettlementScore": {
+    "agencyHash": "7862e1f2120ffffbcae5e4d03894cad3a6b18c84073db863e7e77de1",
+    "completedMilestones": 1,
+    "totalSettledLovelace": "60000000",
+    "disputeFreeMilestones": 1,
+    "disputedMilestones": 0,
+    "disputeFreeRate": 100,
+    "recentTxHashes": [
+      "bcb1c12848a8d1bca2a7a3d0a691a0234ef60e4b37d2b89ffa20eddf70ea2f3f"
+    ]
+  }
+}
