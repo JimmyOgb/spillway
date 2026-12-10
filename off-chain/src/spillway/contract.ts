@@ -411,7 +411,9 @@ export class SpillwayContract {
     agencyWithdrawWitness?: PlutusWithdrawWitness;
   }): Promise<{ tx: BuiltTx; nextDatum: EscrowDatum }> => {
     const { escrowUtxo, datum, proofHash, nowMs, agencyWithdrawWitness } = params;
-    const disputeDeadline = BigInt(nowMs) + datum.disputeWindowMs;
+    // Align to 1s slot boundary so Cardano slot->POSIX conversion matches `now` in Aiken.
+    const alignedNowMs = Math.floor(nowMs / 1000) * 1000;
+    const disputeDeadline = BigInt(alignedNowMs) + datum.disputeWindowMs;
     const nextDatum: EscrowDatum = {
       ...datum,
       state: { tag: "Submitted", proofHash, disputeDeadline },
@@ -436,7 +438,7 @@ export class SpillwayContract {
         },
         label: "escrowSubmitted",
       }),
-      validity({ from: nowMs, until: nowMs + 300_000 }),
+      validity({ from: alignedNowMs, until: alignedNowMs + 300_000 }),
     ];
 
     if (datum.agency.type === "script") {
