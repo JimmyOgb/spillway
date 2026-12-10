@@ -22,6 +22,17 @@ LOG=".yaci-devnet.log"
 # PID it names.
 YACI_PIDFILE="$HOME/.yaci-cli/yaci-cli.pid"
 
+case "$(uname -s 2>/dev/null || echo unknown)" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT)
+    if [ -n "${CARDANO_INIT_REQUIRE_DEVNET:-}" ]; then
+      echo "✗ Yaci DevKit is not supported on Windows (win32), and CARDANO_INIT_REQUIRE_DEVNET is set."
+      exit 1
+    fi
+    echo "• Windows detected — Yaci DevKit supports Linux/macOS only; skipping local devnet."
+    exec node integration.test.mjs
+    ;;
+esac
+
 if ! command -v yaci-devkit >/dev/null 2>&1; then
   if [ -n "${CARDANO_INIT_REQUIRE_DEVNET:-}" ]; then
     echo "✗ yaci-devkit is not installed, but CARDANO_INIT_REQUIRE_DEVNET is set."
