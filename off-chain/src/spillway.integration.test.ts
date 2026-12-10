@@ -134,7 +134,7 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
           stakeCredentialHash: stakeHash,
         });
         const create1Tx = await signAndSubmit(create1);
-        await waitForTx(provider, create1Tx);
+        await waitForTx(provider, create1Tx, spoAddr, 45_000);
 
         const vaultAddr = contract.getAddresses(stakeHash).waterfallAddress;
         const vault1Utxo = (await provider.fetchUTxOs(create1Tx)).find(
@@ -148,7 +148,7 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
           datum: { config, seniorPaid: 0n },
         });
         const dist1Tx = await signAndSubmit(dist1.tx);
-        await waitForTx(provider, dist1Tx);
+        await waitForTx(provider, dist1Tx, spoAddr, 45_000);
 
         expect(await lovelaceAt(provider, seniorAddr)).toBe(197_000_000n);
         expect(await lovelaceAt(provider, treasuryAddr)).toBe(3_000_000n);
@@ -161,7 +161,7 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
           stakeCredentialHash: stakeHash,
         });
         const create2Tx = await signAndSubmit(create2);
-        await waitForTx(provider, create2Tx);
+        await waitForTx(provider, create2Tx, spoAddr, 45_000);
 
         const vault2Utxo = (await provider.fetchUTxOs(create2Tx)).find(
           (u) => u.output.address === vaultAddr,
@@ -171,7 +171,7 @@ async function lovelaceAt(provider: YaciProvider, address: string): Promise<bigi
           datum: { config, seniorPaid: 197_000_000n },
         });
         const dist2Tx = await signAndSubmit(dist2.tx);
-        await waitForTx(provider, dist2Tx);
+        await waitForTx(provider, dist2Tx, spoAddr, 45_000);
 
         expect(await lovelaceAt(provider, seniorAddr)).toBe(400_000_000n);
         expect(await lovelaceAt(provider, treasuryAddr)).toBe(6_000_000n);
