@@ -323,7 +323,8 @@ export class SpillwayContract {
       parts.push(
         output({
           address: vaultUtxo.output.address,
-          value: { lovelace: MIN_ADA_LOVELACE },
+          // Inline WaterfallDatum (~500 bytes) requires ~3.2-3.8 ADA min-UTxO on Conway.
+          value: { lovelace: 4_500_000n },
           datum: {
             type: "inline",
             data: waterfallDatumToPlutusData(nextDatum),
