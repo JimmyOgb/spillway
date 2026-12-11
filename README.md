@@ -1,6 +1,6 @@
 # Spillway
 
-**Pay fixed expenses first, then split the leftover profit automatically—with built-in milestone escrow for client work.**
+**Pay fixed expenses first, then split the leftover profit automatically with built-in milestone escrow for client work.**
 
 Spillway is a non-custodial Cardano payment tool for co-owned Stake Pools, remote agencies, and small teams. Instead of tracking server bills in spreadsheets or chasing co-owners for manual payouts, money flows into a shared vault that covers fixed costs first and splits whatever is left over automatically.
 
