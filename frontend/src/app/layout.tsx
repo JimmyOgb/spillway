@@ -36,6 +36,9 @@ export default function RootLayout({
                 <Link href="/app" className="hover:text-slate-900">
                   Workspace
                 </Link>
+                <Link href="/docs" className="hover:text-slate-900">
+                  Docs
+                </Link>
                 <Link href="/proof" className="hover:text-slate-900">
                   On-Chain Contracts &amp; Verification
                 </Link>

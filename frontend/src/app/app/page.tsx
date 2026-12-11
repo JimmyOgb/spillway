@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Award,
   Bot,
   CheckCircle2,
   ExternalLink,
+  Layers,
   Loader2,
+  Play,
   Plus,
   RefreshCw,
   Trash2,
   Users,
   Wallet,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -27,6 +30,7 @@ import {
   removeContact,
   type ContactEntry,
 } from "@/lib/addressBook";
+import { PREPROD_DEPLOYMENT } from "@/lib/preprod";
 import {
   createWaterfallVaultTx,
   decodeWaterfallFromInlineDatumHex,
@@ -46,9 +50,10 @@ import {
   type AssetOption,
 } from "@/lib/spillwayDatum";
 import type { DecodedUtxoSummary } from "@/app/api/preprod/state/route";
-import { PREPROD_DEPLOYMENT } from "@/lib/preprod";
 
 const preprodJson = PREPROD_DEPLOYMENT;
+const PREPROD_FAUCET_URL =
+  "https://docs.cardano.org/cardano-testnets/tools/faucet/";
 
 type LiveUtxo = {
   txHash: string;
@@ -110,9 +115,23 @@ type DistributePreview = {
   seniorRecipientLabel: string;
 };
 
+type PositionFilter = "all" | "waterfall" | "escrow" | "vesting";
+
+type PositionRow = {
+  kind: "waterfall" | "escrow" | "vesting";
+  scriptAddress: string;
+  utxo: LiveUtxo;
+};
+
+function isValidBech32Preprod(addr: string): boolean {
+  const t = addr.trim();
+  return t.startsWith("addr_test1") && t.length >= 50;
+}
+
 export default function AppPage() {
   const [state, setState] = useState<PreprodStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [positionFilter, setPositionFilter] = useState<PositionFilter>("all");
 
   const [contacts, setContacts] = useState<ContactEntry[]>([]);
   const [showContactsPanel, setShowContactsPanel] = useState(false);
@@ -130,6 +149,9 @@ export default function AppPage() {
     stage: "idle",
     message: "",
   });
+  const [formValidationError, setFormValidationError] = useState<string | null>(
+    null,
+  );
   const [receipts, setReceipts] = useState<SettlementRecord[]>([]);
 
   // Active form tab
@@ -172,7 +194,6 @@ export default function AppPage() {
     { id: "ep3", recipient: preprodJson.roleAddresses.junior3, pct: 20 },
   ]);
 
-  // Inline Distribute Preview State
   const [distributePreview, setDistributePreview] =
     useState<DistributePreview | null>(null);
 
@@ -195,7 +216,15 @@ export default function AppPage() {
     void fetchState();
   }, [fetchState]);
 
+  const scrollToForm = (tab: "waterfall" | "escrow") => {
+    setActiveTab(tab);
+    setFormValidationError(null);
+    const el = document.getElementById("create-form");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const applyWaterfallPreset = (kind: "spo" | "agency") => {
+    setFormValidationError(null);
     if (kind === "spo") {
       setWfName(`spo-epoch-${Math.floor(Date.now() / 1000) % 10000}`);
       setWfAsset("tADA");
@@ -224,10 +253,93 @@ export default function AppPage() {
   const wfTotalPct = wfPartners.reduce((s, p) => s + Number(p.pct || 0), 0);
   const escTotalPct = escPartners.reduce((s, p) => s + Number(p.pct || 0), 0);
 
+  const validateWaterfallForm = (): string | null => {
+    if (!connected) return "Connect a CIP-30 wallet first.";
+    if (connected.networkId !== 0) {
+      return "Your wallet is on Mainnet. Switch to Cardano Preprod (networkId = 0).";
+    }
+    const depositNum = Number(wfDeposit);
+    const capNum = Number(wfSeniorCap);
+    if (!Number.isFinite(depositNum) || depositNum < 6) {
+      return "Minimum deposit is 6 tADA to cover the 3 tADA protocol fee and Cardano min-ADA.";
+    }
+    if (!Number.isFinite(capNum) || capNum < 0) {
+      return "Bucket 1 cap must be 0 or greater.";
+    }
+    if (!isValidBech32Preprod(wfSeniorRecipient)) {
+      return "Bucket 1 recipient must be a valid Cardano Preprod address (addr_test1...).";
+    }
+    for (let i = 0; i < wfPartners.length; i++) {
+      if (!isValidBech32Preprod(wfPartners[i]!.recipient)) {
+        return `Partner ${i + 1} must have a valid Cardano Preprod address (addr_test1...).`;
+      }
+      if (!Number.isFinite(wfPartners[i]!.pct) || wfPartners[i]!.pct <= 0) {
+        return `Partner ${i + 1} share must be greater than 0%.`;
+      }
+    }
+    if (Math.round(wfTotalPct * 100) !== 10_000) {
+      return `Partner splits must sum to exactly 100% (currently ${wfTotalPct}%).`;
+    }
+    if (wfAsset === "tADA") {
+      const walletAda = Number(connected.lovelace) / 1_000_000;
+      if (walletAda < depositNum + 2) {
+        return `Insufficient Preprod tADA: wallet has ${walletAda.toFixed(2)} tADA, need ~${(depositNum + 2).toFixed(2)} tADA (deposit + fee).`;
+      }
+    }
+    return null;
+  };
+
+  const validateEscrowForm = (): string | null => {
+    if (!connected) return "Connect a CIP-30 wallet first.";
+    if (connected.networkId !== 0) {
+      return "Your wallet is on Mainnet. Switch to Cardano Preprod (networkId = 0).";
+    }
+    const amtNum = Number(escAmount);
+    const capNum = Number(escSeniorCap);
+    if (!Number.isFinite(amtNum) || amtNum < 6) {
+      return "Minimum escrow amount is 6 tADA to cover the 3 tADA protocol fee and Cardano min-ADA.";
+    }
+    if (!Number.isFinite(capNum) || capNum < 0) {
+      return "Bucket 1 cap must be 0 or greater.";
+    }
+    if (!isValidBech32Preprod(escAgency)) {
+      return "Agency recipient must be a valid Cardano Preprod address (addr_test1...).";
+    }
+    if (!isValidBech32Preprod(escArbiter)) {
+      return "Arbiter must be a valid Cardano Preprod address (addr_test1...).";
+    }
+    if (!isValidBech32Preprod(escSeniorRecipient)) {
+      return "Bucket 1 recipient must be a valid Cardano Preprod address (addr_test1...).";
+    }
+    for (let i = 0; i < escPartners.length; i++) {
+      if (!isValidBech32Preprod(escPartners[i]!.recipient)) {
+        return `Partner ${i + 1} must have a valid Cardano Preprod address (addr_test1...).`;
+      }
+      if (!Number.isFinite(escPartners[i]!.pct) || escPartners[i]!.pct <= 0) {
+        return `Partner ${i + 1} share must be greater than 0%.`;
+      }
+    }
+    if (Math.round(escTotalPct * 100) !== 10_000) {
+      return `Partner splits must sum to exactly 100% (currently ${escTotalPct}%).`;
+    }
+    if (escAsset === "tADA") {
+      const walletAda = Number(connected.lovelace) / 1_000_000;
+      if (walletAda < amtNum + 2) {
+        return `Insufficient Preprod tADA: wallet has ${walletAda.toFixed(2)} tADA, need ~${(amtNum + 2).toFixed(2)} tADA (escrow + fee).`;
+      }
+    }
+    return null;
+  };
+
   const handleCreateWaterfall = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!connected || connected.networkId !== 0) return;
-    if (Math.round(wfTotalPct * 100) !== 10_000) return;
+    const errMsg = validateWaterfallForm();
+    if (errMsg) {
+      setFormValidationError(errMsg);
+      return;
+    }
+    setFormValidationError(null);
+    if (!connected) return;
 
     const depositUnits = BigInt(Math.round(Number(wfDeposit) * 1_000_000));
     const capUnits = BigInt(Math.round(Number(wfSeniorCap) * 1_000_000));
@@ -260,7 +372,8 @@ export default function AppPage() {
         assetSymbol: wfAsset,
         bucket1ExpenseAda: 0,
         bucket1RecipientLabel:
-          lookupAddressLabel(wfSeniorRecipient, contacts) ?? "Bucket 1 Recipient",
+          lookupAddressLabel(wfSeniorRecipient, contacts) ??
+          "Bucket 1 Recipient",
         bucket2SplitAda: 0,
         protocolFeeAda: 0,
         status: "Funded",
@@ -269,14 +382,19 @@ export default function AppPage() {
       setReceipts(updated);
       setTimeout(() => void fetchState(), 3500);
     } catch {
-      // Error state handled by setTxStatus
+      // Error handled by setTxStatus
     }
   };
 
   const handleFundEscrow = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!connected || connected.networkId !== 0) return;
-    if (Math.round(escTotalPct * 100) !== 10_000) return;
+    const errMsg = validateEscrowForm();
+    if (errMsg) {
+      setFormValidationError(errMsg);
+      return;
+    }
+    setFormValidationError(null);
+    if (!connected) return;
 
     const amountUnits = BigInt(Math.round(Number(escAmount) * 1_000_000));
     const capUnits = BigInt(Math.round(Number(escSeniorCap) * 1_000_000));
@@ -312,7 +430,8 @@ export default function AppPage() {
         assetSymbol: escAsset,
         bucket1ExpenseAda: 0,
         bucket1RecipientLabel:
-          lookupAddressLabel(escSeniorRecipient, contacts) ?? "Bucket 1 Recipient",
+          lookupAddressLabel(escSeniorRecipient, contacts) ??
+          "Bucket 1 Recipient",
         bucket2SplitAda: 0,
         protocolFeeAda: 0,
         status: "Funded",
@@ -321,7 +440,7 @@ export default function AppPage() {
       setReceipts(updated);
       setTimeout(() => void fetchState(), 3500);
     } catch {
-      // Error state handled by setTxStatus
+      // Error handled by setTxStatus
     }
   };
 
@@ -397,7 +516,7 @@ export default function AppPage() {
 
   const handleEscrowAction = async (
     utxo: LiveUtxo,
-    action: "submit" | "approve" | "autoRelease" | "cancel",
+    action: "submit" | "approve" | "autoRelease" | "cancel" | "dispute",
   ) => {
     if (!connected || !utxo.inlineDatumHex) return;
     try {
@@ -437,6 +556,38 @@ export default function AppPage() {
     }
   };
 
+  const handleRunKeeperNow = async () => {
+    if (!connected || connected.networkId !== 0 || !state?.scripts) return;
+    const autoEscrow = state.scripts.milestoneEscrow.utxos.find(
+      (u) =>
+        u.inlineDatumHex &&
+        u.decoded?.kind === "escrow" &&
+        u.decoded.isAutoReleaseEligible,
+    );
+    if (autoEscrow) {
+      await handleEscrowAction(autoEscrow, "autoRelease");
+      return;
+    }
+    const readyWaterfall = state.scripts.waterfallSplit.utxos.find(
+      (u) =>
+        u.inlineDatumHex &&
+        u.decoded?.kind === "waterfall" &&
+        BigInt(u.lovelace) > BigInt(u.decoded.protocolFeeLovelace) + 5_000_000n,
+    );
+    if (readyWaterfall?.inlineDatumHex) {
+      await distributeWaterfallUtxoTx(
+        connected,
+        {
+          txHash: readyWaterfall.txHash,
+          outputIndex: readyWaterfall.outputIndex,
+        },
+        readyWaterfall.inlineDatumHex,
+        setTxStatus,
+      );
+      setTimeout(() => void fetchState(), 3500);
+    }
+  };
+
   const handleAddContact = (e: React.FormEvent) => {
     e.preventDefault();
     setContactError(null);
@@ -457,30 +608,96 @@ export default function AppPage() {
       maximumFractionDigits: 2,
     })} tADA`;
 
-  const scriptCards = state?.scripts
-    ? [
-        {
-          kind: "waterfall" as const,
-          title: "WaterfallSplit Vaults",
-          data: state.scripts.waterfallSplit,
-        },
-        {
-          kind: "escrow" as const,
-          title: "MilestoneEscrow UTxOs",
-          data: state.scripts.milestoneEscrow,
-        },
-        {
-          kind: "vesting" as const,
-          title: "LinearVesting Schedules",
-          data: state.scripts.linearVesting,
-        },
-      ]
-    : [];
+  const allPositions = useMemo<PositionRow[]>(() => {
+    if (!state?.scripts) return [];
+    const rows: PositionRow[] = [];
+    for (const u of state.scripts.waterfallSplit.utxos) {
+      rows.push({
+        kind: "waterfall",
+        scriptAddress: state.scripts.waterfallSplit.address,
+        utxo: u,
+      });
+    }
+    for (const u of state.scripts.milestoneEscrow.utxos) {
+      rows.push({
+        kind: "escrow",
+        scriptAddress: state.scripts.milestoneEscrow.address,
+        utxo: u,
+      });
+    }
+    for (const u of state.scripts.linearVesting.utxos) {
+      rows.push({
+        kind: "vesting",
+        scriptAddress: state.scripts.linearVesting.address,
+        utxo: u,
+      });
+    }
+    return rows;
+  }, [state]);
+
+  const filteredPositions = useMemo(
+    () =>
+      positionFilter === "all"
+        ? allPositions
+        : allPositions.filter((p) => p.kind === positionFilter),
+    [allPositions, positionFilter],
+  );
 
   const canSignPreprod = Boolean(connected && connected.networkId === 0);
+  const keeperEligibleTotal =
+    (state?.keeperStatus?.eligibleAutoReleaseCount ?? 0) +
+    (state?.keeperStatus?.readyWaterfallCount ?? 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      {/* Global Toast / Notification Banner */}
+      {txStatus.stage !== "idle" && (
+        <div
+          className={`fixed bottom-4 right-4 z-50 flex max-w-md items-start justify-between gap-3 rounded-2xl border p-4 text-xs font-medium shadow-lg ${
+            txStatus.stage === "error"
+              ? "border-red-300 bg-red-50 text-red-900"
+              : txStatus.stage === "confirmed"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                : "border-blue-300 bg-blue-50 text-blue-900"
+          }`}
+          role="status"
+        >
+          <div className="flex items-start gap-2.5">
+            {txStatus.stage !== "confirmed" && txStatus.stage !== "error" && (
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+            )}
+            {txStatus.stage === "confirmed" && (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+            )}
+            {txStatus.stage === "error" && (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+            )}
+            <div>
+              <div>{txStatus.message}</div>
+              {txStatus.explorerUrl && (
+                <a
+                  href={txStatus.explorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 font-semibold underline"
+                >
+                  View on Preprod Cardanoscan
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTxStatus({ stage: "idle", message: "" })}
+            className="rounded p-0.5 opacity-60 hover:opacity-100"
+            aria-label="Dismiss notification"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Header + CIP-30 Wallet Bar */}
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center">
         <div>
@@ -564,7 +781,7 @@ export default function AppPage() {
 
       {/* Automation / Keeper Status Banner */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Bot className="h-4 w-4 text-[#0033ad]" />
           <span className="font-semibold text-slate-900">
             Automation / Keeper Status:
@@ -585,12 +802,23 @@ export default function AppPage() {
             <span className="text-slate-500">Checking Preprod UTxOs...</span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500">
-          Run{" "}
-          <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700">
-            just keeper
-          </code>{" "}
-          for headless auto-release
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={!canSignPreprod || keeperEligibleTotal === 0}
+            onClick={() => void handleRunKeeperNow()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Play className="h-3 w-3" />
+            Run Keeper Now
+          </button>
+          <span className="hidden text-[11px] text-slate-500 sm:inline">
+            CLI:{" "}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700">
+              just keeper
+            </code>
+          </span>
         </div>
       </div>
 
@@ -615,9 +843,11 @@ export default function AppPage() {
                 key={c.id}
                 className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
               >
-                <div>
+                <div className="min-w-0">
                   <AddressBadge value={c.address} labelOverride={c.label} />
-                  <div className="mt-0.5 text-[11px] text-slate-500">{c.role}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    {c.role}
+                  </div>
                 </div>
                 {!c.isDefault && (
                   <button
@@ -634,7 +864,7 @@ export default function AppPage() {
           </div>
           <form
             onSubmit={handleAddContact}
-            className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+            className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center"
           >
             <input
               type="text"
@@ -648,11 +878,11 @@ export default function AppPage() {
               value={newContactAddress}
               onChange={(e) => setNewContactAddress(e.target.value)}
               placeholder="addr_test1..."
-              className="min-w-[260px] flex-1 rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs"
+              className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
             >
               <Plus className="h-3.5 w-3.5" />
               Save Contact
@@ -664,50 +894,361 @@ export default function AppPage() {
         </section>
       )}
 
-      {/* Transaction Lifecycle Status Toast */}
-      {txStatus.stage !== "idle" && (
-        <div
-          className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
-            txStatus.stage === "error"
-              ? "border-red-200 bg-red-50 text-red-900"
-              : txStatus.stage === "confirmed"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                : "border-blue-200 bg-blue-50 text-blue-900"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {txStatus.stage !== "confirmed" && txStatus.stage !== "error" && (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            )}
-            {txStatus.stage === "confirmed" && (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-            )}
-            {txStatus.stage === "error" && (
-              <AlertCircle className="h-4 w-4 text-red-700" />
-            )}
-            <span>{txStatus.message}</span>
+      {/* 1. LIVE VAULTS & OPEN POSITIONS DASHBOARD */}
+      <section
+        id="positions"
+        className="mt-6 scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+      >
+        <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-[#0033ad]" />
+              <h2 className="text-lg font-bold text-slate-900">
+                Live Vaults &amp; Open Positions
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Active Preprod script UTxOs with Bucket 1 / Bucket 2 progress and
+              1-click settlement actions.
+            </p>
           </div>
-          {txStatus.explorerUrl && (
-            <a
-              href={txStatus.explorerUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold underline"
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["all", "All"],
+                ["waterfall", "Waterfall Vaults"],
+                ["escrow", "Milestone Escrows"],
+                ["vesting", "Linear Vesting"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPositionFilter(key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  positionFilter === key
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading && !state ? (
+          <div className="py-10 text-center text-sm text-slate-500">
+            Querying Cardano Preprod UTxOs...
+          </div>
+        ) : filteredPositions.length === 0 ? (
+          <div className="my-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+            <div className="text-sm font-bold text-slate-900">
+              No active UTxOs in this view on Cardano Preprod
+            </div>
+            <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
+              All seeded Preprod vaults have either been settled or none match
+              this filter yet. Launch a new Waterfall Vault or Milestone Escrow
+              in 1 click below.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => scrollToForm("waterfall")}
+                className="rounded-xl bg-[#0033ad] px-4 py-2 text-xs font-semibold text-white hover:bg-[#002887]"
+              >
+                Create Your First Vault
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToForm("escrow")}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                Fund a Milestone
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-2.5 pr-3">Vault / Script</th>
+                  <th className="py-2.5 pr-3">Balance</th>
+                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5 pr-3">Waterfall / Terms</th>
+                  <th className="py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPositions.map(({ kind, scriptAddress, utxo }) => {
+                  const statusLabel =
+                    kind === "waterfall"
+                      ? "Active"
+                      : kind === "vesting"
+                        ? "Streaming"
+                        : utxo.decoded?.kind === "escrow"
+                          ? utxo.decoded.isAutoReleaseEligible
+                            ? "Ready to Auto-Release"
+                            : utxo.decoded.stateTag
+                          : "Funded";
+
+                  return (
+                    <tr
+                      key={`${utxo.txHash}#${utxo.outputIndex}`}
+                      className="hover:bg-slate-50"
+                    >
+                      <td className="py-3 pr-3">
+                        <div className="font-semibold text-slate-900">
+                          {utxo.decoded?.kind === "waterfall"
+                            ? utxo.decoded.vaultId
+                            : utxo.decoded?.kind === "escrow"
+                              ? utxo.decoded.escrowId
+                              : "Linear Vesting"}
+                        </div>
+                        <div className="mt-1">
+                          <AddressBadge
+                            value={scriptAddress}
+                            contacts={contacts}
+                            showFullLabel={false}
+                          />
+                        </div>
+                        <a
+                          href={`https://preprod.cardanoscan.io/transaction/${utxo.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-[#0033ad] hover:underline"
+                        >
+                          {utxo.txHash.slice(0, 10)}...#{utxo.outputIndex}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </td>
+
+                      <td className="py-3 pr-3 font-semibold text-slate-900">
+                        {formatAda(utxo.lovelace)}
+                        <div className="text-[11px] font-normal text-slate-500">
+                          {utxo.decoded && "assetSymbol" in utxo.decoded
+                            ? utxo.decoded.assetSymbol
+                            : "tADA"}
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            statusLabel === "Ready to Auto-Release" ||
+                            statusLabel === "Submitted"
+                              ? "bg-amber-100 text-amber-800"
+                              : statusLabel === "Disputed"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-emerald-50 text-emerald-700"
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </td>
+
+                      <td className="py-3 pr-3 text-slate-600">
+                        {utxo.decoded?.kind === "waterfall" ? (
+                          <div>
+                            <div>
+                              Bucket 1 Cap:{" "}
+                              {(
+                                Number(utxo.decoded.seniorCapLovelace) /
+                                1_000_000
+                              ).toFixed(1)}{" "}
+                              {utxo.decoded.assetSymbol}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {utxo.decoded.juniorCount} Bucket 2 partner(s)
+                            </div>
+                          </div>
+                        ) : utxo.decoded?.kind === "escrow" ? (
+                          <div>
+                            <div>
+                              Bucket 1 Cap:{" "}
+                              {(
+                                Number(utxo.decoded.seniorCapLovelace) /
+                                1_000_000
+                              ).toFixed(1)}{" "}
+                              {utxo.decoded.assetSymbol}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Fee:{" "}
+                              {(
+                                Number(utxo.decoded.protocolFeeLovelace) /
+                                1_000_000
+                              ).toFixed(1)}{" "}
+                              {utxo.decoded.assetSymbol}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">InlineDatum</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {kind === "waterfall" && utxo.inlineDatumHex && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleOpenDistributePreview(utxo)
+                              }
+                              className="rounded-lg bg-[#0033ad] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#002887]"
+                            >
+                              Distribute
+                            </button>
+                          )}
+
+                          {kind === "escrow" &&
+                            utxo.inlineDatumHex &&
+                            utxo.decoded?.kind === "escrow" && (
+                              <>
+                                {utxo.decoded.stateTag === "Funded" && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={!canSignPreprod}
+                                      onClick={() =>
+                                        void handleEscrowAction(utxo, "submit")
+                                      }
+                                      className="rounded-lg bg-[#0033ad] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#002887] disabled:opacity-50"
+                                    >
+                                      Submit Deliverable
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canSignPreprod}
+                                      onClick={() =>
+                                        void handleEscrowAction(utxo, "cancel")
+                                      }
+                                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                )}
+                                {utxo.decoded.stateTag === "Submitted" && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={!canSignPreprod}
+                                      onClick={() =>
+                                        void handleEscrowAction(utxo, "approve")
+                                      }
+                                      className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                    >
+                                      Approve &amp; Settle
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        !canSignPreprod ||
+                                        !utxo.decoded.isAutoReleaseEligible
+                                      }
+                                      onClick={() =>
+                                        void handleEscrowAction(
+                                          utxo,
+                                          "autoRelease",
+                                        )
+                                      }
+                                      className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                                    >
+                                      Auto-Release
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canSignPreprod}
+                                      onClick={() =>
+                                        void handleEscrowAction(utxo, "dispute")
+                                      }
+                                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                                    >
+                                      Raise Dispute
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Distribute Waterfall Preview Banner */}
+      {distributePreview && (
+        <div className="mt-6 rounded-2xl border-2 border-[#0033ad] bg-blue-50/70 p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Preview Waterfall Distribution (
+              {distributePreview.grossAda.toFixed(2)} tADA)
+            </h3>
+            <button
+              type="button"
+              onClick={() => setDistributePreview(null)}
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900"
             >
-              View on Preprod Cardanoscan
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          )}
+              Cancel
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl bg-white p-3 text-xs">
+              <div className="text-slate-500">
+                Bucket 1 ({distributePreview.seniorRecipientLabel})
+              </div>
+              <div className="mt-1 text-base font-bold text-slate-900">
+                {distributePreview.seniorFillAda.toFixed(2)} tADA
+              </div>
+            </div>
+            <div className="rounded-xl bg-white p-3 text-xs">
+              <div className="text-slate-500">Bucket 2 (Partner Overflow)</div>
+              <div className="mt-1 text-base font-bold text-emerald-700">
+                {distributePreview.bucket2Ada.toFixed(2)} tADA
+              </div>
+            </div>
+            <div className="rounded-xl bg-white p-3 text-xs">
+              <div className="text-slate-500">Protocol Fee (Treasury)</div>
+              <div className="mt-1 text-base font-bold text-slate-900">
+                {distributePreview.feeAda.toFixed(2)} tADA
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              disabled={!canSignPreprod}
+              onClick={() => void handleConfirmDistribute()}
+              className="rounded-xl bg-[#0033ad] px-4 py-2 text-xs font-semibold text-white hover:bg-[#002887] disabled:opacity-50"
+            >
+              {canSignPreprod
+                ? "Sign & Distribute on Preprod"
+                : "Connect Preprod Wallet to Distribute"}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Interactive CIP-30 Preprod Forms */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      {/* 2. INTERACTIVE CIP-30 PREPROD TRANSACTION FORMS */}
+      <section
+        id="create-form"
+        className="mt-6 scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab("waterfall")}
+              onClick={() => {
+                setActiveTab("waterfall");
+                setFormValidationError(null);
+              }}
               className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
                 activeTab === "waterfall"
                   ? "bg-[#0033ad] text-white"
@@ -718,7 +1259,10 @@ export default function AppPage() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("escrow")}
+              onClick={() => {
+                setActiveTab("escrow");
+                setFormValidationError(null);
+              }}
               className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
                 activeTab === "escrow"
                   ? "bg-[#0033ad] text-white"
@@ -753,6 +1297,26 @@ export default function AppPage() {
             </div>
           )}
         </div>
+
+        {formValidationError && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-900">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{formValidationError}</span>
+            </div>
+            {formValidationError.includes("Insufficient Preprod tADA") && (
+              <a
+                href={PREPROD_FAUCET_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#0033ad] underline"
+              >
+                Get Free Preprod tADA
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        )}
 
         {activeTab === "waterfall" ? (
           <form onSubmit={handleCreateWaterfall} className="mt-5 space-y-5">
@@ -821,7 +1385,7 @@ export default function AppPage() {
             />
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-slate-900">
                   Bucket 2 — Partner Overflow Splits (1–5 Partners)
                 </div>
@@ -837,11 +1401,11 @@ export default function AppPage() {
                 </span>
               </div>
 
-              <div className="mt-3 space-y-2.5">
+              <div className="mt-3 space-y-3">
                 {wfPartners.map((p, idx) => (
                   <div
                     key={p.id}
-                    className="grid items-end gap-2 sm:grid-cols-[1fr_110px_36px]"
+                    className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_110px_36px]"
                   >
                     <ContactSelect
                       label={`Partner ${idx + 1}`}
@@ -856,39 +1420,42 @@ export default function AppPage() {
                       contacts={contacts}
                       onContactsUpdated={setContacts}
                     />
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Share %
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={p.pct}
-                        onChange={(e) =>
+                    <div className="flex items-end gap-2 sm:contents">
+                      <div className="flex-1 sm:flex-none">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Share %
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          value={p.pct}
+                          onChange={(e) =>
+                            setWfPartners((prev) =>
+                              prev.map((row) =>
+                                row.id === p.id
+                                  ? { ...row, pct: Number(e.target.value) }
+                                  : row,
+                              ),
+                            )
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={wfPartners.length <= 1}
+                        onClick={() =>
                           setWfPartners((prev) =>
-                            prev.map((row) =>
-                              row.id === p.id
-                                ? { ...row, pct: Number(e.target.value) }
-                                : row,
-                            ),
+                            prev.filter((row) => row.id !== p.id),
                           )
                         }
-                        className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-                      />
+                        aria-label={`Remove partner ${idx + 1}`}
+                        className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:text-red-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={wfPartners.length <= 1}
-                      onClick={() =>
-                        setWfPartners((prev) =>
-                          prev.filter((row) => row.id !== p.id),
-                        )
-                      }
-                      className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:text-red-600 disabled:opacity-40"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
                 ))}
               </div>
@@ -922,17 +1489,23 @@ export default function AppPage() {
                   contacts={contacts}
                 />
               </div>
-              <button
-                type="submit"
-                disabled={
-                  !canSignPreprod || Math.round(wfTotalPct * 100) !== 10_000
-                }
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {canSignPreprod
-                  ? "Create Waterfall Vault (Sign with Wallet)"
-                  : "Connect Preprod Wallet to Submit"}
-              </button>
+              {connected ? (
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
+                >
+                  Create Waterfall Vault (Sign with Wallet)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openWalletModal}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Connect Wallet to Submit
+                </button>
+              )}
             </div>
           </form>
         ) : (
@@ -1034,7 +1607,7 @@ export default function AppPage() {
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-slate-900">
                   Bucket 2 — Agency Partner Split
                 </div>
@@ -1049,11 +1622,11 @@ export default function AppPage() {
                   bps)
                 </span>
               </div>
-              <div className="mt-3 space-y-2">
+              <div className="mt-3 space-y-3">
                 {escPartners.map((p, idx) => (
                   <div
                     key={p.id}
-                    className="grid items-end gap-2 sm:grid-cols-[1fr_110px_36px]"
+                    className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_110px_36px]"
                   >
                     <ContactSelect
                       label={`Partner ${idx + 1}`}
@@ -1068,39 +1641,42 @@ export default function AppPage() {
                       contacts={contacts}
                       onContactsUpdated={setContacts}
                     />
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Share %
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={p.pct}
-                        onChange={(e) =>
+                    <div className="flex items-end gap-2 sm:contents">
+                      <div className="flex-1 sm:flex-none">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Share %
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          value={p.pct}
+                          onChange={(e) =>
+                            setEscPartners((prev) =>
+                              prev.map((row) =>
+                                row.id === p.id
+                                  ? { ...row, pct: Number(e.target.value) }
+                                  : row,
+                              ),
+                            )
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={escPartners.length <= 1}
+                        onClick={() =>
                           setEscPartners((prev) =>
-                            prev.map((row) =>
-                              row.id === p.id
-                                ? { ...row, pct: Number(e.target.value) }
-                                : row,
-                            ),
+                            prev.filter((row) => row.id !== p.id),
                           )
                         }
-                        className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-                      />
+                        aria-label={`Remove partner ${idx + 1}`}
+                        className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:text-red-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={escPartners.length <= 1}
-                      onClick={() =>
-                        setEscPartners((prev) =>
-                          prev.filter((row) => row.id !== p.id),
-                        )
-                      }
-                      className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:text-red-600 disabled:opacity-40"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
                 ))}
               </div>
@@ -1119,74 +1695,27 @@ export default function AppPage() {
                   "Connect wallet to fund"
                 )}
               </div>
-              <button
-                type="submit"
-                disabled={
-                  !canSignPreprod || Math.round(escTotalPct * 100) !== 10_000
-                }
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {canSignPreprod
-                  ? "Fund Milestone Escrow (Sign with Wallet)"
-                  : "Connect Preprod Wallet to Fund"}
-              </button>
+              {connected ? (
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
+                >
+                  Fund Milestone Escrow (Sign with Wallet)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openWalletModal}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0033ad] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Connect Wallet to Fund
+                </button>
+              )}
             </div>
           </form>
         )}
       </section>
-
-      {/* Distribute Waterfall Preview Modal/Banner */}
-      {distributePreview && (
-        <div className="mt-6 rounded-2xl border-2 border-[#0033ad] bg-blue-50/70 p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              Preview Waterfall Distribution ({distributePreview.grossAda.toFixed(2)}{" "}
-              tADA)
-            </h3>
-            <button
-              type="button"
-              onClick={() => setDistributePreview(null)}
-              className="text-xs font-semibold text-slate-600 hover:text-slate-900"
-            >
-              Cancel
-            </button>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl bg-white p-3 text-xs">
-              <div className="text-slate-500">
-                Bucket 1 ({distributePreview.seniorRecipientLabel})
-              </div>
-              <div className="mt-1 text-base font-bold text-slate-900">
-                {distributePreview.seniorFillAda.toFixed(2)} tADA
-              </div>
-            </div>
-            <div className="rounded-xl bg-white p-3 text-xs">
-              <div className="text-slate-500">Bucket 2 (Partner Overflow)</div>
-              <div className="mt-1 text-base font-bold text-emerald-700">
-                {distributePreview.bucket2Ada.toFixed(2)} tADA
-              </div>
-            </div>
-            <div className="rounded-xl bg-white p-3 text-xs">
-              <div className="text-slate-500">Protocol Fee (Treasury)</div>
-              <div className="mt-1 text-base font-bold text-slate-900">
-                {distributePreview.feeAda.toFixed(2)} tADA
-              </div>
-            </div>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              disabled={!canSignPreprod}
-              onClick={() => void handleConfirmDistribute()}
-              className="rounded-xl bg-[#0033ad] px-4 py-2 text-xs font-semibold text-white hover:bg-[#002887] disabled:opacity-50"
-            >
-              {canSignPreprod
-                ? "Sign & Distribute on Preprod"
-                : "Connect Preprod Wallet to Distribute"}
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Verified Settlement Score */}
       {state?.verifiedSettlementScore && (
@@ -1243,162 +1772,6 @@ export default function AppPage() {
           </div>
         </section>
       )}
-
-      {/* Live Script UTxOs */}
-      <section className="mt-6 grid gap-6 lg:grid-cols-3">
-        {loading && !state ? (
-          <div className="col-span-full rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-            Querying Cardano Preprod UTxOs...
-          </div>
-        ) : (
-          scriptCards.map(({ kind, title, data }) => (
-            <div
-              key={data.scriptHash}
-              className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900">{title}</h3>
-                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#0033ad]">
-                  {data.utxoCount} UTxO{data.utxoCount === 1 ? "" : "s"}
-                </span>
-              </div>
-
-              <div className="mt-2 text-2xl font-bold text-slate-900">
-                {formatAda(data.lockedLovelace)}
-              </div>
-              <div className="mt-1.5">
-                <AddressBadge value={data.address} contacts={contacts} />
-              </div>
-
-              <div className="mt-4 flex-1 space-y-2.5 border-t border-slate-100 pt-3">
-                {data.utxos.length === 0 ? (
-                  <p className="text-xs text-slate-500">No active UTxOs.</p>
-                ) : (
-                  data.utxos.map((u) => (
-                    <div
-                      key={`${u.txHash}#${u.outputIndex}`}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <a
-                          href={`https://preprod.cardanoscan.io/transaction/${u.txHash}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono font-semibold text-[#0033ad] hover:underline"
-                        >
-                          {u.txHash.slice(0, 10)}...#{u.outputIndex}
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                        <span className="font-bold text-slate-900">
-                          {formatAda(u.lovelace)}
-                        </span>
-                      </div>
-
-                      {u.decoded?.kind === "waterfall" && (
-                        <div className="mt-2 space-y-2">
-                          <div className="flex items-center justify-between text-[11px] text-slate-600">
-                            <span>Vault: {u.decoded.vaultId}</span>
-                            <span>
-                              Cap:{" "}
-                              {(
-                                Number(u.decoded.seniorCapLovelace) / 1_000_000
-                              ).toFixed(1)}{" "}
-                              {u.decoded.assetSymbol}
-                            </span>
-                          </div>
-                          {u.inlineDatumHex && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOpenDistributePreview(u)}
-                              className="w-full rounded-lg bg-[#0033ad] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#002887]"
-                            >
-                              Distribute Waterfall
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {u.decoded?.kind === "escrow" && (
-                        <div className="mt-2 space-y-2">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-slate-700">
-                              {u.decoded.escrowId}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 font-semibold ${
-                                u.decoded.stateTag === "Submitted"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-blue-100 text-[#0033ad]"
-                              }`}
-                            >
-                              {u.decoded.stateTag}
-                            </span>
-                          </div>
-                          {u.inlineDatumHex && kind === "escrow" && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {u.decoded.stateTag === "Funded" && (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={!canSignPreprod}
-                                    onClick={() =>
-                                      void handleEscrowAction(u, "submit")
-                                    }
-                                    className="flex-1 rounded-lg bg-[#0033ad] px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-[#002887] disabled:opacity-50"
-                                  >
-                                    Submit Deliverable
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={!canSignPreprod}
-                                    onClick={() =>
-                                      void handleEscrowAction(u, "cancel")
-                                    }
-                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                                  >
-                                    Cancel
-                                  </button>
-                                </>
-                              )}
-                              {u.decoded.stateTag === "Submitted" && (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={!canSignPreprod}
-                                    onClick={() =>
-                                      void handleEscrowAction(u, "approve")
-                                    }
-                                    className="flex-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                                  >
-                                    Approve &amp; Settle
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      !canSignPreprod ||
-                                      !u.decoded.isAutoReleaseEligible
-                                    }
-                                    onClick={() =>
-                                      void handleEscrowAction(u, "autoRelease")
-                                    }
-                                    className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-                                  >
-                                    Auto-Release
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ))
-        )}
-      </section>
 
       {/* Accountant CSV & PDF Receipts */}
       <SettlementReceiptsSection recordsOverride={receipts} />

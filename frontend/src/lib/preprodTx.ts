@@ -571,7 +571,7 @@ export async function distributeWaterfallUtxoTx(
 
 export async function executeEscrowActionTx(
   connected: ConnectedCip30Wallet,
-  action: "submit" | "approve" | "autoRelease" | "cancel",
+  action: "submit" | "approve" | "autoRelease" | "cancel" | "dispute",
   utxoRef: { txHash: string; outputIndex: number },
   inlineDatumHex: string,
   onStatus: (status: TxStatusUpdate) => void,
@@ -625,6 +625,35 @@ export async function executeEscrowActionTx(
       );
       if (datum.agency.type === "key") {
         parts.push(mesh.guard.pubKey({ keyHash: datum.agency.hash }));
+      }
+    } else if (action === "dispute") {
+      if (datum.state.tag !== "Submitted") {
+        throw new Error("Milestone must be in Submitted state to raise a dispute.");
+      }
+      const nextDatum: EscrowDatum = {
+        ...datum,
+        state: { tag: "Disputed" },
+      };
+      parts.push(
+        mesh.spend.plutus({
+          utxo: escrowUtxo,
+          script: { code: scriptCode, version: "V3" },
+          redeemer: { data: mesh.mConStr3([0n]) },
+          label: "escrowDispute",
+        }),
+        mesh.output({
+          address: escrowUtxo.output.address,
+          value: buildValueForAsset(datum.asset, datum.amount),
+          datum: {
+            type: "inline",
+            data: escrowDatumToPlutusData(nextDatum),
+          },
+          label: "escrowDisputed",
+        }),
+        mesh.validity({ until: alignedNowMs }),
+      );
+      if (datum.client.type === "key") {
+        parts.push(mesh.guard.pubKey({ keyHash: datum.client.hash }));
       }
     } else if (action === "cancel") {
       parts.push(
