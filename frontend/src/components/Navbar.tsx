@@ -62,9 +62,8 @@ export function Navbar() {
           </Link>
 
           <nav className="hidden items-center gap-1 sm:flex">
-            {navLink("/", "Overview & Simulator")}
-            {navLink("/app", "Live Preprod App")}
-            {navLink("/proof", "On-Chain Proof")}
+            {navLink("/", "Overview")}
+            {navLink("/app", "Workspace")}
           </nav>
         </div>
 
@@ -82,7 +81,7 @@ export function Navbar() {
             href="/app"
             className="rounded-lg bg-[#0033ad] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
           >
-            Launch App
+            Connect Wallet
           </Link>
         </div>
       </div>
@@ -90,8 +89,7 @@ export function Navbar() {
       {/* Mobile nav */}
       <nav className="flex items-center gap-1 border-t border-slate-100 px-4 py-2 sm:hidden">
         {navLink("/", "Overview")}
-        {navLink("/app", "Live App")}
-        {navLink("/proof", "Proof")}
+        {navLink("/app", "Workspace")}
       </nav>
     </header>
   );

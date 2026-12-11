@@ -16,5 +16,8 @@ dev: _install
 addresses: _install
     npx tsx src/cli.ts addresses
 
+keeper *ARGS: _install
+    npx tsx scripts/keeper.ts {{ARGS}}
+
 clean:
     @rm -rf node_modules dist

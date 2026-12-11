@@ -32,10 +32,10 @@ export default function RootLayout({
                 Overview
               </Link>
               <Link href="/app" className="hover:text-slate-900">
-                Live Preprod App
+                Workspace
               </Link>
               <Link href="/proof" className="hover:text-slate-900">
-                On-Chain Proof
+                On-Chain Contracts &amp; Verification
               </Link>
               <a
                 href="https://preprod.cardanoscan.io"

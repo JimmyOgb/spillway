@@ -38,6 +38,11 @@ frontend:
     @echo '{{BOLD + CYAN}}▶ frontend · starting · Cardano Preprod{{NORMAL}}'
     @just -f frontend/Justfile dev
 
+# --- Automated Permissionless Keeper ---
+keeper *ARGS:
+    @echo '{{BOLD + CYAN}}▶ keeper · checking Preprod UTxOs{{NORMAL}}'
+    @just -f off-chain/Justfile keeper {{ARGS}}
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

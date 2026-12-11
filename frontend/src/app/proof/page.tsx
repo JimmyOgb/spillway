@@ -1,9 +1,12 @@
 import { ExternalLink, ShieldCheck } from "lucide-react";
 
+import { AddressBadge } from "@/components/AddressBadge";
+import { SettlementReceiptsSection } from "@/components/SettlementReceiptsSection";
 import { PREPROD_DEPLOYMENT } from "@/lib/preprod";
 
 export default function ProofPage() {
-  const { addresses, transactions, verifiedSettlementScore } = PREPROD_DEPLOYMENT;
+  const { addresses, transactions, verifiedSettlementScore } =
+    PREPROD_DEPLOYMENT;
 
   const scripts = [
     {
@@ -36,7 +39,7 @@ export default function ProofPage() {
           Cardano Preprod · Verified On-Chain Artifacts
         </div>
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Deployed Script Addresses &amp; Preprod Transaction Proof
+          On-Chain Contracts &amp; Preprod Verification
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Every address, script hash, and transaction below is loaded from{" "}
@@ -58,14 +61,12 @@ export default function ProofPage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-bold text-slate-900">{s.name}</div>
-                <span className="rounded bg-blue-50 px-2 py-0.5 text-xs font-mono text-[#0033ad]">
-                  Hash: {s.hash}
-                </span>
+                <AddressBadge value={s.hash} labelOverride="Script Hash" />
               </div>
-              <div className="mt-2 break-all font-mono text-xs text-slate-700">
-                {s.address}
+              <div className="mt-2">
+                <AddressBadge value={s.address} />
               </div>
-              <div className="mt-1 text-xs text-slate-500">{s.extra}</div>
+              <div className="mt-1.5 text-xs text-slate-500">{s.extra}</div>
             </div>
           ))}
         </div>
@@ -121,6 +122,9 @@ export default function ProofPage() {
           </table>
         </div>
       </section>
+
+      {/* Accountant CSV & PDF Receipts */}
+      <SettlementReceiptsSection />
     </div>
   );
 }
