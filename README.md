@@ -10,7 +10,7 @@ Non-custodial Cardano DeFi **Priority Capital Waterfall & Optimistic Milestone E
 | **MilestoneEscrow (Preprod)** | `addr_test1wqdhl9sw4j4ut5vgxj6neyzsj5lwthl3a392qz8uhw9fnystutrjq` (`1b7f960eacabc5d18834b53c9050953ee5dff1ec4aa008fcbb8a9992`) |
 | **LinearVesting (Preprod)** | `addr_test1wqj2e2qpdq44khaapzswalng92sy7sgp72gqzgr6usy0cqc6n9tus` (`24aca801682b5b5fbd08a0eefe682aa04f4101f29001207ae408fc03`) |
 | **Verified Settlement Tx** | [`bcb1c12848a8d1bca2a7a3d0a691a0234ef60e4b37d2b89ffa20eddf70ea2f3f`](https://preprod.cardanoscan.io/transaction/bcb1c12848a8d1bca2a7a3d0a691a0234ef60e4b37d2b89ffa20eddf70ea2f3f) |
-| **Live URL / Demo Video** | Local via `just frontend` (`http://localhost:3000`) · `[TO VERIFY: hosted URL / demo video]` |
+| **Live URL** | [`https://spillway-dusky.vercel.app`](https://spillway-dusky.vercel.app) · [Workspace (`/app`)](https://spillway-dusky.vercel.app/app) · [On-Chain Proof (`/proof`)](https://spillway-dusky.vercel.app/proof) |
 
 ---
 

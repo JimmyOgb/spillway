@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Wallet } from "lucide-react";
+
+import { useWallet } from "@/components/WalletProvider";
 
 export function Navbar() {
   const pathname = usePathname();
+  const { wallet, walletName, balanceLovelace, networkId, openWalletModal } =
+    useWallet();
   const [providerLabel, setProviderLabel] = useState("Preprod · Koios");
   const [utxoTotal, setUtxoTotal] = useState<number | null>(null);
 
@@ -77,12 +82,23 @@ export function Navbar() {
               </span>
             )}
           </div>
-          <Link
-            href="/app"
-            className="rounded-lg bg-[#0033ad] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#002887]"
+
+          <button
+            type="button"
+            onClick={openWalletModal}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold shadow-sm transition ${
+              wallet
+                ? networkId === 0
+                  ? "border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                  : "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                : "bg-[#0033ad] text-white hover:bg-[#002887]"
+            }`}
           >
-            Connect Wallet
-          </Link>
+            <Wallet className="h-3.5 w-3.5" />
+            {wallet
+              ? `${walletName} · ${(Number(balanceLovelace ?? "0") / 1_000_000).toFixed(1)} tADA`
+              : "Connect Wallet"}
+          </button>
         </div>
       </div>
 

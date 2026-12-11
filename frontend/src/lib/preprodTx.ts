@@ -79,9 +79,17 @@ function buildValueForAsset(
   };
 }
 
+async function ensureBufferPolyfill() {
+  if (typeof window !== "undefined" && typeof globalThis.Buffer === "undefined") {
+    const { Buffer } = await import("buffer");
+    globalThis.Buffer = Buffer;
+  }
+}
+
 export async function getInstalledCip30Wallets(): Promise<
   Array<{ id: string; name: string; icon?: string }>
 > {
+  await ensureBufferPolyfill();
   const { BrowserWallet } = await import("@meshsdk/core");
   const list = BrowserWallet.getInstalledWallets();
   return list.map((w) => ({
@@ -94,6 +102,7 @@ export async function getInstalledCip30Wallets(): Promise<
 export async function connectCip30Wallet(
   walletId: string,
 ): Promise<ConnectedCip30Wallet> {
+  await ensureBufferPolyfill();
   const { BrowserWallet } = await import("@meshsdk/core");
   const wallet = await BrowserWallet.enable(walletId);
   const networkId = await wallet.getNetworkId();

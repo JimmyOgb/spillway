@@ -19,6 +19,7 @@ import {
 import { AddressBadge } from "@/components/AddressBadge";
 import { ContactSelect } from "@/components/ContactSelect";
 import { SettlementReceiptsSection } from "@/components/SettlementReceiptsSection";
+import { useWallet } from "@/components/WalletProvider";
 import {
   addContact,
   getContacts,
@@ -27,14 +28,11 @@ import {
   type ContactEntry,
 } from "@/lib/addressBook";
 import {
-  connectCip30Wallet,
   createWaterfallVaultTx,
   decodeWaterfallFromInlineDatumHex,
   distributeWaterfallUtxoTx,
   executeEscrowActionTx,
   fundMilestoneEscrowTx,
-  getInstalledCip30Wallets,
-  type ConnectedCip30Wallet,
   type TxStatusUpdate,
 } from "@/lib/preprodTx";
 import {
@@ -122,11 +120,11 @@ export default function AppPage() {
   const [newContactAddress, setNewContactAddress] = useState("");
   const [contactError, setContactError] = useState<string | null>(null);
 
-  const [installedWallets, setInstalledWallets] = useState<
-    Array<{ id: string; name: string }>
-  >([]);
-  const [connected, setConnected] = useState<ConnectedCip30Wallet | null>(null);
-  const [walletError, setWalletError] = useState<string | null>(null);
+  const {
+    wallet: connected,
+    error: walletError,
+    openWalletModal,
+  } = useWallet();
 
   const [txStatus, setTxStatus] = useState<TxStatusUpdate>({
     stage: "idle",
@@ -195,27 +193,7 @@ export default function AppPage() {
     setContacts(getContacts());
     setReceipts(getAllSettlementRecords());
     void fetchState();
-    getInstalledCip30Wallets()
-      .then((wallets) => setInstalledWallets(wallets))
-      .catch(() => setInstalledWallets([]));
   }, [fetchState]);
-
-  const handleConnect = async (walletId: string) => {
-    setWalletError(null);
-    try {
-      const w = await connectCip30Wallet(walletId);
-      setConnected(w);
-      if (w.networkId !== 0) {
-        setWalletError(
-          `Connected wallet is on Mainnet (networkId=${w.networkId}). Please switch your wallet to Cardano Preprod (networkId=0) before signing.`,
-        );
-      }
-    } catch (err) {
-      setWalletError(
-        err instanceof Error ? err.message : "Failed to connect CIP-30 wallet",
-      );
-    }
-  };
 
   const applyWaterfallPreset = (kind: "spo" | "agency") => {
     if (kind === "spo") {
@@ -545,7 +523,11 @@ export default function AppPage() {
           </button>
 
           {connected ? (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={openWalletModal}
+              className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-left text-xs transition hover:bg-emerald-100"
+            >
               <CheckCircle2 className="h-4 w-4 text-emerald-700" />
               <div>
                 <div className="font-semibold text-emerald-900">
@@ -559,24 +541,16 @@ export default function AppPage() {
                   showFullLabel={false}
                 />
               </div>
-            </div>
-          ) : installedWallets.length > 0 ? (
-            installedWallets.slice(0, 4).map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => void handleConnect(w.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0033ad] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#002887]"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                Connect {w.name}
-              </button>
-            ))
+            </button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
+            <button
+              type="button"
+              onClick={openWalletModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0033ad] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#002887]"
+            >
               <Wallet className="h-3.5 w-3.5" />
-              No CIP-30 Wallet (Read-Only Mode)
-            </span>
+              Connect Wallet
+            </button>
           )}
         </div>
       </div>
