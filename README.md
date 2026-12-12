@@ -5,6 +5,7 @@
 Spillway is a non-custodial Cardano payment tool for co-owned Stake Pools, remote agencies, and small teams. Instead of tracking server bills in spreadsheets or chasing co-owners for manual payouts, money flows into a shared vault that covers fixed costs first and splits whatever is left over automatically.
 
 - **Live Preprod Demo:** [spillway-dusky.vercel.app](https://spillway-dusky.vercel.app) · [Workspace (`/app`)](https://spillway-dusky.vercel.app/app) · [User Guides (`/docs`)](https://spillway-dusky.vercel.app/docs) · [On-Chain Proof (`/proof`)](https://spillway-dusky.vercel.app/proof)
+- **Pitch & Demo Video (3 min):** [Watch on YouTube](https://youtu.be/28VfvuiIloM) · **Pitch Deck:** [`pitch/spillway-pitch.pdf`](pitch/spillway-pitch.pdf)
 - **Team:** `JimmyOgb` (Cardano DevX Hackathon 2026)
 
 ---
